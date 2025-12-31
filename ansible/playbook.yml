@@ -1,0 +1,57 @@
+- name: Setup K3s Cluster
+  hosts: server
+  become: yes
+  tasks:
+    - name: Update apt
+      apt: update_cache=yes
+
+    - name: Install dependencies
+      apt: name={{ item }} state=present
+      loop: ['curl', 'git']
+
+    # Installation de k3s (Cluster Kubernetes léger)
+    - name: Install k3s
+      shell: curl -sfL https://get.k3s.io | sh -
+      args:
+        creates: /usr/local/bin/k3s
+
+    - name: Wait for k3s ready
+      pause: seconds=15
+
+    - name: Copy kubeconfig to user ubuntu
+      shell: |
+        mkdir -p /home/ubuntu/.kube
+        cp /etc/rancher/k3s/k3s.yaml /home/ubuntu/.kube/config
+        chown ubuntu:ubuntu /home/ubuntu/.kube/config
+        chmod 600 /home/ubuntu/.kube/config
+
+    # Installation de Helm (Gestionnaire de paquets K8s)
+    - name: Install Helm
+      shell: curl https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+
+    # Installation de Vault
+    - name: Add HashiCorp Repo
+      shell: helm repo add hashicorp https://helm.releases.hashicorp.com && helm repo update
+      environment:
+        KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+
+    - name: Install Vault (Dev Mode)
+      shell: |
+        helm upgrade --install vault hashicorp/vault \
+        --set "server.dev.enabled=true" \
+        --set "ui.enabled=true" \
+        --set "injector.enabled=true" \
+        --namespace vault --create-namespace
+      environment:
+        KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+
+    # Installation Monitoring (Prometheus/Grafana)
+    - name: Add Prometheus Repo
+      shell: helm repo add prometheus-community https://prometheus-community.github.io/helm-charts && helm repo update
+      environment:
+        KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+
+    - name: Install Prometheus Stack
+      shell: helm upgrade --install monitoring prometheus-community/kube-prometheus-stack --namespace monitoring --create-namespace
+      environment:
+        KUBECONFIG: /etc/rancher/k3s/k3s.yaml
