@@ -1,0 +1,55 @@
+image: docker:latest
+
+services:
+  - docker:dind
+
+variables:
+  # Utilisation du registre gratuit GitLab
+  IMAGE_TAG: $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA
+
+stages:
+  - build
+  - deploy
+
+build:
+  stage: build
+  script:
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+    - docker build -t $IMAGE_TAG ./app
+    - docker push $IMAGE_TAG
+
+deploy_dev:
+  stage: deploy
+  image: alpine:latest
+  only:
+    - develop
+  before_script:
+    - apk add openssh-client
+    - eval $(ssh-agent -s)
+    - echo "$SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add -
+    - mkdir -p ~/.ssh && chmod 700 ~/.ssh
+    - echo -e "Host *\n\tStrictHostKeyChecking no\n\n" > ~/.ssh/config
+  script:
+    - echo "Déploiement en DEV..."
+    # Copie des manifestes sur le serveur
+    - scp -r k8s/ ubuntu@$EC2_IP:/tmp/k8s_dev
+    # Remplacement de l'image et Apply dans le namespace DEV
+    - ssh ubuntu@$EC2_IP "sed -i 's|IMAGE_NAME|$IMAGE_TAG|g' /tmp/k8s_dev/deployment.yaml && sudo kubectl apply -f /tmp/k8s_dev/ -n dev"
+
+deploy_prod:
+  stage: deploy
+  image: alpine:latest
+  only:
+    - main
+  when: manual # Validation manuelle pour la prod
+  before_script:
+    # (Même config SSH que ci-dessus)
+    - apk add openssh-client
+    - eval $(ssh-agent -s)
+    - echo "$SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add -
+    - mkdir -p ~/.ssh && chmod 700 ~/.ssh
+    - echo -e "Host *\n\tStrictHostKeyChecking no\n\n" > ~/.ssh/config
+  script:
+    - echo "Déploiement en PROD..."
+    - scp -r k8s/ ubuntu@$EC2_IP:/tmp/k8s_prod
+    - ssh ubuntu@$EC2_IP "sed -i 's|IMAGE_NAME|$IMAGE_TAG|g' /tmp/k8s_prod/deployment.yaml && sudo kubectl apply -f /tmp/k8s_prod/ -n prod"

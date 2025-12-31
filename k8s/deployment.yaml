@@ -1,0 +1,32 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: felicit-app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: felicit-app
+  template:
+    metadata:
+      labels:
+        app: felicit-app
+      annotations:
+        # Configuration de l'agent Vault
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: "felicit-role"
+        vault.hashicorp.com/agent-inject-secret-config: "secret/data/felicit-app/config"
+        # Template pour créer des variables d'env exportables
+        vault.hashicorp.com/agent-inject-template-config: |
+          {{ with secret "secret/data/felicit-app/config" -}}
+          export DB_USER="{{ .Data.data.database_user }}"
+          export DB_PASSWORD="{{ .Data.data.database_password }}"
+          export DB_HOST="{{ .Data.data.database_host }}"
+          {{- end }}
+    spec:
+      containers:
+      - name: felicit-app
+        # Sera remplacé par GitLab CI
+        image: IMAGE_NAME
+        ports:
+        - containerPort: 5000

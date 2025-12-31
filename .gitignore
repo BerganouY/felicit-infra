@@ -127,3 +127,5 @@ terraform.tfstate.backup
 
 # Ansible
 private_key.pem
+inventory.ini
+.gitignore
